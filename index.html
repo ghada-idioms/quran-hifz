@@ -279,8 +279,9 @@ input{font-family:inherit;font-size:inherit}
 
     <div class="section-title">
       <h2>اختاري السورة</h2>
-      <span>نبدأ من الآخر</span>
+      <span id="surahCount">—</span>
     </div>
+    <input class="field" id="searchInput" placeholder="دوّري على سورة…" autocomplete="off" style="margin-bottom:12px;text-align:right;font-size:16px">
     <div class="grid" id="surahGrid"></div>
 
     <p class="foot">
@@ -327,7 +328,7 @@ input{font-family:inherit;font-size:inherit}
           <button class="btn ghost" id="nextAyah" style="flex:1">التالية</button>
         </div>
         <div style="height:10px"></div>
-        <button class="btn gold wide" id="markDone" style="display:none">سمعت الآية وحفظتها</button>
+        <button class="btn gold wide" id="markDone" style="display:flex">حفظتها بدون تسجيل — اللي بعدها</button>
         <div style="height:10px"></div>
         <button class="btn ghost wide" id="listenAyah">اسمعي الآية تاني</button>
       </div>
@@ -461,6 +462,22 @@ input{font-family:inherit;font-size:inherit}
   }
 
   /* ---------- home ---------- */
+  function stripTashkeel(s) {
+    return String(s).replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '').trim();
+  }
+
+  function filterCards() {
+    var q = stripTashkeel(($('searchInput').value || '')).replace(/\s+/g, ' ');
+    var cards = $('surahGrid').children;
+    var shown = 0;
+    for (var i = 0; i < cards.length; i++) {
+      var hit = !q || cards[i].dataset.name.indexOf(q) >= 0 || cards[i].dataset.n === q;
+      cards[i].style.display = hit ? '' : 'none';
+      if (hit) shown++;
+    }
+    $('surahCount').textContent = q ? ar(shown) + ' سورة' : ar(DATA.surahs.length) + ' سورة';
+  }
+
   function renderHome() {
     var grid = $('surahGrid');
     grid.innerHTML = '';
@@ -472,6 +489,8 @@ input{font-family:inherit;font-size:inherit}
       var b = document.createElement('button');
       b.className = 'card' + (isDone ? ' done' : '');
       b.setAttribute('type', 'button');
+      b.dataset.n = String(s.n);
+      b.dataset.name = stripTashkeel(s.name);
       var nm = document.createElement('span');
       nm.className = 'sname';
       nm.textContent = s.name;
@@ -488,6 +507,7 @@ input{font-family:inherit;font-size:inherit}
       ? 'حفظتِ ' + ar(doneCount) + ' من ' + ar(DATA.surahs.length) + ' سورة'
       : 'لسه ما حفظتيش سورة';
     $('progressBar').style.width = (doneCount / DATA.surahs.length * 100).toFixed(1) + '%';
+    $('surahCount').textContent = ar(DATA.surahs.length) + ' سورة';
 
     if (state.name) {
       $('welcomeCard').style.display = 'none';
@@ -661,6 +681,7 @@ input{font-family:inherit;font-size:inherit}
 
   /* ---------- wiring ---------- */
   $('saveName').addEventListener('click', saveName);
+  $('searchInput').addEventListener('input', filterCards);
   $('nameInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') saveName(); });
   $('btnName').addEventListener('click', function () {
     $('nameInput').value = state.name || '';
@@ -910,15 +931,19 @@ input{font-family:inherit;font-size:inherit}
     finished = false;
     setMsg('اضغطي المايك وابدئي التسميع', 'info');
     updateMicUI();
+    $('markDone').style.display = 'flex';
     if (!SR) {
-      setMsg('جهازك مش بيدعم التسجيل الصوتي، بس تقدري تسمعي وتحفظي وتقولي حفظتها', 'info');
-      $('markDone').style.display = '';
-      $('micBtn').style.opacity = '0.35';
-      $('micHint').textContent = 'التسجيل غير متاح على المتصفح ده';
+      setMsg('التسجيل مش متاح على المتصفح ده — اسمعي الآية كويس، ولما تحفظيها اضغطي الزر', 'info');
+      $('micBtn').style.display = 'none';
+      $('micHint').textContent = 'تقدري تسمعي وتكرري وتحفظي بدون تسجيل';
+      $('markDone').className = 'btn gold wide';
+      $('markDone').textContent = 'حفظت الآية — اللي بعدها';
     } else {
-      $('markDone').style.display = attempt >= 2 ? '' : 'none';
+      $('micBtn').style.display = '';
       $('micBtn').style.opacity = '';
       $('micHint').textContent = 'اضغطي مرة تبدأي، ومرة توقفي';
+      $('markDone').className = 'btn ghost wide';
+      $('markDone').textContent = 'حفظتها بدون تسجيل — اللي بعدها';
     }
   }
 
@@ -975,8 +1000,7 @@ input{font-family:inherit;font-size:inherit}
       var code = ev && ev.error ? ev.error : '';
       if (code === 'not-allowed' || code === 'service-not-allowed') {
         stopListening(false);
-        setMsg('محتاجة تسمحي للموقع يستخدم الميكروفون من إعدادات المتصفح', 'info');
-        $('markDone').style.display = '';
+        setMsg('محتاجة تسمحي للموقع يستخدم الميكروفون من إعدادات المتصفح — تقدري تحفظي من غير تسجيل', 'info');
       } else if (code === 'no-speech') {
         // ignore, onend will evaluate
       } else if (code === 'network') {
@@ -1029,7 +1053,6 @@ input{font-family:inherit;font-size:inherit}
       setMsg('مش سامعك كويس — قرّبي الميكروفون وجرّبي تاني', 'wait');
       H.chime('wait');
       attempt++;
-      if (attempt >= 2) $('markDone').style.display = '';
       paint(0, -1);
       return;
     }
@@ -1060,7 +1083,6 @@ input{font-family:inherit;font-size:inherit}
       setMsg('خلينا نسمعها تاني', 'wait');
     }
     H.chime('wait');
-    if (attempt >= 2) $('markDone').style.display = '';
   }
 
   /* ---------------- public ---------------- */
@@ -1079,8 +1101,8 @@ input{font-family:inherit;font-size:inherit}
 
   $('micBtn').addEventListener('click', function () {
     if (!SR) {
-      setMsg('التسجيل مش متاح على المتصفح ده، استخدمي «سمعت الآية وحفظتها»', 'info');
-      $('markDone').style.display = '';
+      setMsg('التسجيل مش متاح على المتصفح ده، استخدمي «حفظت الآية»', 'info');
+      $('markDone').style.display = 'flex';
       return;
     }
     if (listening) {
@@ -1318,13 +1340,13 @@ input{font-family:inherit;font-size:inherit}
 
     // date
     ctx.fillStyle = MUTED;
-    ctx.font = '400 26px Cairo, sans-serif';
+    ctx.font = '400 34px Cairo, sans-serif';
     var h = hijri(), gr = gregorian();
-    ctx.fillText('التاريخ: ' + h, cx, 1030);
-    if (gr) ctx.fillText(gr, cx, 1068);
+    ctx.fillText('التاريخ: ' + h, cx, 1036);
+    if (gr) ctx.fillText(gr, cx, 1086);
 
     // seal
-    var sx = cx, sy = 1200, sr = 96;
+    var sx = cx, sy = 1220, sr = 92;
     ctx.save();
     ctx.beginPath();
     ctx.arc(sx, sy, sr, 0, Math.PI * 2);
@@ -1341,27 +1363,27 @@ input{font-family:inherit;font-size:inherit}
     ctx.restore();
     star(ctx, sx, sy - 26, 26, GOLD);
     ctx.fillStyle = GREEN;
-    ctx.font = '700 22px Cairo, sans-serif';
+    ctx.font = '700 25px Cairo, sans-serif';
     ctx.fillText('حِفْظٌ', sx, sy + 34);
-    ctx.font = '400 17px Cairo, sans-serif';
+    ctx.font = '400 20px Cairo, sans-serif';
     ctx.fillStyle = MUTED;
     ctx.fillText('تَمَّ بِحَمْدِ الله', sx, sy + 62);
 
     // signature
     ctx.fillStyle = GREEN;
-    ctx.font = '600 26px Cairo, sans-serif';
-    ctx.fillText('المعلمة: غادة السيد', cx, 1352);
+    ctx.font = '600 31px Cairo, sans-serif';
+    ctx.fillText('المعلمة: غادة السيد', cx, 1364);
     ctx.strokeStyle = GOLD2;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(cx - 150, 1366);
-    ctx.lineTo(cx + 150, 1366);
+    ctx.moveTo(cx - 168, 1380);
+    ctx.lineTo(cx + 168, 1380);
     ctx.stroke();
 
     // footer
     ctx.fillStyle = MUTED;
-    ctx.font = '400 20px Cairo, sans-serif';
-    ctx.fillText('تطبيق «حافظتي» — حفظ القرآن الكريم خطوة بخطوة', cx, 1440);
+    ctx.font = '400 26px Cairo, sans-serif';
+    ctx.fillText('تطبيق «حافظتي» — حفظ القرآن الكريم خطوة بخطوة', cx, 1452);
 
     last.surah = surah; last.name = nm;
   }
