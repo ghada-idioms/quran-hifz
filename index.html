@@ -55,7 +55,8 @@ body{
 }
 button{font-family:inherit;font-size:inherit;color:inherit;border:0;background:none;cursor:pointer}
 input{font-family:inherit;font-size:inherit}
-.wrap{max-width:760px;margin:0 auto;padding:0 16px 40px}
+#bgStars{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;display:block}
+.wrap{max-width:760px;margin:0 auto;padding:0 16px 40px;position:relative;z-index:1}
 .screen{display:none;animation:fade .25s ease}
 .screen.on{display:block}
 @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
@@ -145,7 +146,8 @@ input{font-family:inherit;font-size:inherit}
 .tabs button.on{background:#fff;opacity:1;box-shadow:0 2px 8px rgba(14,59,46,.10)}
 
 /* ---------- ayah list ---------- */
-.ayahs{padding-bottom:180px}
+.ayahs-panel{background:var(--cream);border:1px solid var(--soft);border-radius:20px;padding:8px 6px 14px;margin:2px 0 190px;box-shadow:0 3px 14px rgba(14,59,46,.05)}
+.ayahs{padding-bottom:0}
 .ayah{
   display:block;width:100%;text-align:right;background:transparent;border-radius:14px;
   padding:12px 10px;margin:2px 0;transition:background .25s ease;position:relative;
@@ -243,6 +245,7 @@ input{font-family:inherit;font-size:inherit}
 .toast.on{opacity:1;transform:translateX(50%) translateY(0)}
 .print-only{display:none}
 @media print{
+  #bgStars{display:none !important}
   body{background:#fff}
   .screen,.topbar,.player,.toast,.foot{display:none !important}
   .print-only{display:block !important}
@@ -253,6 +256,7 @@ input{font-family:inherit;font-size:inherit}
 </style>
 </head>
 <body>
+<canvas id="bgStars" aria-hidden="true"></canvas>
 <div class="wrap">
   <div class="topbar">
     <div class="brand">
@@ -307,7 +311,9 @@ input{font-family:inherit;font-size:inherit}
     </div>
 
     <div id="tabListen">
-      <div class="ayahs" id="ayahList"></div>
+      <div class="ayahs-panel">
+        <div class="ayahs" id="ayahList"></div>
+      </div>
     </div>
 
     <div id="tabRecite" style="display:none">
@@ -1451,6 +1457,172 @@ input{font-family:inherit;font-size:inherit}
         go();
       }
     }
+  };
+})();
+
+</script>
+<script>
+(function () {
+  'use strict';
+  var canvas = document.getElementById('bgStars');
+  if (!canvas || !canvas.getContext) return;
+  var ctx = canvas.getContext('2d');
+
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  var forcedOff = /[?&]motion=off(&|$)/.test(location.search);
+  var reduced = forcedOff || !!(mq && mq.matches);
+
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var W = 0, H = 0, stars = [], sprites = [];
+  var raf = 0, last = 0, frames = 0, running = false;
+
+  var GOLD = '#b8892b', GREEN = '#155745', GOLD2 = '#d8b45a';
+
+  function makeSprite(radius, color) {
+    var pad = 3;
+    var size = Math.ceil((radius + pad) * 2);
+    var c = document.createElement('canvas');
+    c.width = Math.ceil(size * dpr);
+    c.height = Math.ceil(size * dpr);
+    var g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.translate(size / 2, size / 2);
+    g.fillStyle = color;
+    for (var k = 0; k < 2; k++) {
+      g.beginPath();
+      for (var i = 0; i < 4; i++) {
+        var a = (Math.PI / 2) * i + (k ? Math.PI / 4 : 0) - Math.PI / 2;
+        var x = Math.cos(a) * radius, y = Math.sin(a) * radius;
+        if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+      }
+      g.closePath();
+      g.fill();
+    }
+    return { c: c, size: size };
+  }
+
+  function buildSprites() {
+    sprites = [];
+    [[9, GOLD], [16, GOLD], [26, GREEN], [40, GOLD2]].forEach(function (p) {
+      sprites.push(makeSprite(p[0], p[1]));
+    });
+  }
+
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+
+  function makeStars() {
+    var area = W * H;
+    var count = Math.round(area / 26000);
+    if (count < 14) count = 14;
+    if (count > 46) count = 46;
+    stars = [];
+    for (var i = 0; i < count; i++) {
+      var si = Math.floor(Math.random() * sprites.length);
+      stars.push({
+        x: rnd(0, W),
+        y: rnd(0, H),
+        si: si,
+        scale: rnd(0.55, 1.05),
+        rot: rnd(0, Math.PI),
+        vr: rnd(-0.06, 0.06),
+        vx: rnd(-4, 4),
+        vy: rnd(-6, -1.5),
+        bobAmp: rnd(2, 9),
+        bobPhase: rnd(0, Math.PI * 2),
+        bobSpeed: rnd(0.15, 0.4),
+        alpha: rnd(0.05, 0.13)
+      });
+    }
+  }
+
+  function resize() {
+    var w = window.innerWidth || document.documentElement.clientWidth;
+    var h = window.innerHeight || document.documentElement.clientHeight;
+    if (w === W && h === H) return;
+    W = w; H = h;
+    canvas.width = Math.ceil(W * dpr);
+    canvas.height = Math.ceil(H * dpr);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (!stars.length) makeStars();
+    draw(0);
+  }
+
+  function draw(dt) {
+    ctx.clearRect(0, 0, W, H);
+    for (var i = 0; i < stars.length; i++) {
+      var s = stars[i];
+      if (dt > 0) {
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.rot += s.vr * dt;
+        s.bobPhase += s.bobSpeed * dt;
+        var margin = 70;
+        if (s.y < -margin) { s.y = H + margin; s.x = rnd(0, W); }
+        if (s.x < -margin) s.x = W + margin;
+        if (s.x > W + margin) s.x = -margin;
+      }
+      var sp = sprites[s.si];
+      var size = sp.size * s.scale;
+      var bob = Math.sin(s.bobPhase) * s.bobAmp;
+      ctx.save();
+      ctx.globalAlpha = s.alpha;
+      ctx.translate(s.x, s.y + bob);
+      ctx.rotate(s.rot);
+      ctx.drawImage(sp.c, -size / 2, -size / 2, size, size);
+      ctx.restore();
+    }
+  }
+
+  function tick(now) {
+    if (!running) return;
+    var dt = last ? Math.min((now - last) / 1000, 0.05) : 0;
+    last = now;
+    draw(dt);
+    frames++;
+    raf = window.requestAnimationFrame(tick);
+  }
+
+  function start() {
+    if (running || reduced) return;
+    running = true;
+    last = 0;
+    raf = window.requestAnimationFrame(tick);
+  }
+
+  function stop() {
+    running = false;
+    if (raf) { window.cancelAnimationFrame(raf); raf = 0; }
+  }
+
+  function onVisibility() {
+    if (document.hidden) stop();
+    else start();
+  }
+
+  buildSprites();
+  resize();
+  if (reduced) draw(0); else start();
+
+  window.addEventListener('resize', function () { resize(); }, { passive: true });
+  window.addEventListener('orientationchange', function () { setTimeout(resize, 250); }, { passive: true });
+  document.addEventListener('visibilitychange', onVisibility);
+
+  if (mq) {
+    var onMq = function () {
+      reduced = forcedOff || mq.matches;
+      if (reduced) { stop(); draw(0); } else { start(); }
+    };
+    if (mq.addEventListener) mq.addEventListener('change', onMq);
+    else if (mq.addListener) mq.addListener(onMq);
+  }
+
+  window.Stars = {
+    mode: function () { return reduced ? 'static' : 'animated'; },
+    frames: function () { return frames; },
+    running: function () { return running; },
+    count: function () { return stars.length; }
   };
 })();
 
